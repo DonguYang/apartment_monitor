@@ -1,0 +1,32 @@
+# 관심 지역·단지, 알림 기준값, 규제 지역
+# 시군구코드(LAWD_CD)는 법정동코드 앞 5자리. 예: 서울 마포구 11440, 성동구 11200
+
+# 매일 수집할 시군구 (예시 — 실제 관심 지역으로 바꾸세요)
+regions:
+  - code: "11440"
+    name: 서울 마포구
+  - code: "11200"
+    name: 서울 성동구
+
+# 매일 다시 받을 최근 개월 수 (늦은 신고·해제 반영)
+refetch_months: 3
+
+# 즉시 알림을 받을 관심 단지 (단지명 일부만 써도 됨, 비우면 지역 전체)
+watch_apartments: []
+#  - region: "11440"
+#    name: 래미안
+
+gap:
+  window_months: 3        # 갭 계산 기간
+  min_sale_samples: 2     # 매매 최소 표본
+  min_jeonse_samples: 3   # 신규 전세 최소 표본
+  alert_below_manwon: 30000   # 갭이 이 금액(만원) 아래로 처음 내려가면 알림
+
+outlier:
+  window_months: 6
+  threshold_pct: 10
+
+# 토지거래허가구역 등 갭투자 제한 지역 — 정부 고시가 바뀌면 직접 수정
+regulated_regions:
+  prefixes: ["11"]   # 서울 전역 (시군구코드 앞자리)
+  codes: []          # 경기 지정 지역 시군구코드를 여기에 추가 (고시 확인 후)

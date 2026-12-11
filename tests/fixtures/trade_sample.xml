@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- 필드 구조 확인용 가상 샘플. 첫 실제 호출 후 실제 응답으로 교체할 것 -->
+<response>
+  <header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header>
+  <body>
+    <items>
+      <item>
+        <aptNm>테스트아파트</aptNm><buildYear>2010</buildYear><cdealDay> </cdealDay><cdealType> </cdealType>
+        <dealAmount>120,000</dealAmount><dealDay>5</dealDay><dealMonth>11</dealMonth><dealYear>2026</dealYear>
+        <dealingGbn>중개거래</dealingGbn><excluUseAr>84.97</excluUseAr><floor>12</floor>
+        <jibun>100</jibun><sggCd>11440</sggCd><umdNm>공덕동</umdNm>
+      </item>
+      <item>
+        <aptNm>테스트아파트</aptNm><buildYear>2010</buildYear><cdealDay>26.11.20</cdealDay><cdealType>O</cdealType>
+        <dealAmount>150,000</dealAmount><dealDay>9</dealDay><dealMonth>11</dealMonth><dealYear>2026</dealYear>
+        <dealingGbn>직거래</dealingGbn><excluUseAr>84.97</excluUseAr><floor>3</floor>
+        <jibun>100</jibun><sggCd>11440</sggCd><umdNm>공덕동</umdNm>
+      </item>
+    </items>
+    <numOfRows>1000</numOfRows><pageNo>1</pageNo><totalCount>2</totalCount>
+  </body>
+</response>

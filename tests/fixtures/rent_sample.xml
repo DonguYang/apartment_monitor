@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- 필드 구조 확인용 가상 샘플. 첫 실제 호출 후 실제 응답으로 교체할 것 -->
+<response>
+  <header><resultCode>000</resultCode><resultMsg>OK</resultMsg></header>
+  <body>
+    <items>
+      <item>
+        <aptNm>테스트아파트</aptNm><buildYear>2010</buildYear><contractTerm>26.12~28.12</contractTerm>
+        <contractType>신규</contractType><dealDay>3</dealDay><dealMonth>11</dealMonth><dealYear>2026</dealYear>
+        <deposit>95,000</deposit><excluUseAr>84.97</excluUseAr><floor>7</floor><jibun>100</jibun>
+        <monthlyRent>0</monthlyRent><sggCd>11440</sggCd><umdNm>공덕동</umdNm>
+      </item>
+      <item>
+        <aptNm>테스트아파트</aptNm><buildYear>2010</buildYear><contractTerm>26.12~28.12</contractTerm>
+        <contractType>갱신</contractType><dealDay>4</dealDay><dealMonth>11</dealMonth><dealYear>2026</dealYear>
+        <deposit>70,000</deposit><excluUseAr>84.97</excluUseAr><floor>9</floor><jibun>100</jibun>
+        <monthlyRent>0</monthlyRent><sggCd>11440</sggCd><umdNm>공덕동</umdNm>
+      </item>
+      <item>
+        <aptNm>테스트아파트</aptNm><buildYear>2010</buildYear><contractTerm></contractTerm>
+        <contractType>신규</contractType><dealDay>6</dealDay><dealMonth>11</dealMonth><dealYear>2026</dealYear>
+        <deposit>30,000</deposit><excluUseAr>59.9</excluUseAr><floor>2</floor><jibun>100</jibun>
+        <monthlyRent>120</monthlyRent><sggCd>11440</sggCd><umdNm>공덕동</umdNm>
+      </item>
+    </items>
+    <numOfRows>1000</numOfRows><pageNo>1</pageNo><totalCount>3</totalCount>
+  </body>
+</response>
