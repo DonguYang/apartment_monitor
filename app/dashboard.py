@@ -63,11 +63,16 @@ with tab_trend:
 with tab_watch:
     col1, col2 = st.columns([1, 3])
     region = col1.selectbox("지역", list(region_names), format_func=region_names.get)
+    region_cfg = next(r for r in cfg["regions"] if str(r["code"]) == region)
+    dongs_all = sorted(trades.loc[trades["sgg_cd"] == region, "umd_nm"].dropna().unique())
+    focus = [d for d in region_cfg.get("focus_dongs", []) if d in dongs_all]
+    dongs = col1.multiselect("법정동 (비우면 전체)", dongs_all, default=focus, key=f"dong_{region}")
     days = col1.slider("최근 며칠", 7, 90, 30)
-    sub = trades[(trades["sgg_cd"] == region)
-                 & (trades["deal_date"] > as_of - pd.Timedelta(days=days))].copy()
+    in_region = trades[(trades["sgg_cd"] == region)
+                       & (trades["umd_nm"].isin(dongs) if dongs else True)]
+    sub = in_region[in_region["deal_date"] > as_of - pd.Timedelta(days=days)].copy()
     sub["면적대"] = sub["area_m2"].map(metrics.area_band)
-    out = metrics.outliers(trades[trades["sgg_cd"] == region], as_of, recent_days=days,
+    out = metrics.outliers(in_region, as_of, recent_days=days,
                            window_months=cfg["outlier"]["window_months"],
                            threshold_pct=cfg["outlier"]["threshold_pct"])
     col2.metric("기간 내 매매", f"{(~sub['cancelled']).sum()}건",
@@ -85,11 +90,12 @@ with tab_gap:
     gaps = metrics.gap_table(trades, rents, as_of, g["window_months"], g["min_sale_samples"],
                              g["min_jeonse_samples"], set(map(str, reg.get("codes", []))),
                              tuple(map(str, reg.get("prefixes", []))))
-    c1, c2, c3 = st.columns(3)
+    c0, c1, c2, c3 = st.columns(4)
+    pick = c0.multiselect("지역", list(region_names), format_func=region_names.get)
     only_reliable = c1.checkbox("표본 충분한 단지만", True)
     hide_regulated = c2.checkbox("규제지역(토허구역) 제외", False)
     band = c3.multiselect("면적대", sorted(gaps["area_band"].unique()))
-    view = gaps
+    view = gaps[gaps["sgg_cd"].isin(pick)] if pick else gaps
     if only_reliable:
         view = view[view["reliable"]]
     if hide_regulated:
