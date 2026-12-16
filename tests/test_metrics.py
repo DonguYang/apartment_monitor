@@ -86,3 +86,19 @@ def test_fmt_manwon():
     assert alerts.fmt_manwon(123000) == "12억 3,000"
     assert alerts.fmt_manwon(50000) == "5억"
     assert alerts.fmt_manwon(8000) == "8,000만"
+
+
+def test_gap_history_and_change():
+    # 매매는 그대로 10억, 전세가 7억 → 8억으로 오르며 갭이 좁아지는 단지
+    t = trades([{"deal_date": d, "price": 100000} for d in
+                ["2026-06-10", "2026-06-20", "2026-08-10", "2026-08-20", "2026-11-10", "2026-11-20"]])
+    r = rents([{"deal_date": d, "deposit": v} for d, v in
+               [("2026-06-05", 70000), ("2026-06-15", 70000), ("2026-06-25", 70000),
+                ("2026-11-05", 80000), ("2026-11-15", 80000), ("2026-11-25", 80000)]])
+    h = metrics.gap_history(t, r, AS_OF, months=6)
+    june = h[h["as_of"] == pd.Timestamp("2026-06-30")].iloc[0]
+    assert june["gap"] == 30000
+    now = metrics.gap_table(t, r, AS_OF)
+    out = metrics.with_gap_change(now, h, AS_OF, months_back=3)    # 8월 말과 비교
+    row = out.iloc[0]
+    assert row["gap"] == 20000 and row["gap_before"] == 30000 and row["gap_change"] == -10000

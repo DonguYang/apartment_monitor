@@ -1,4 +1,4 @@
-"""Streamlit 대시보드: 시장 추세 / 관심 지역 / 갭 랭킹.
+"""Streamlit 대시보드: 시장 추세 / 관심 지역 / 갭 랭킹 / 단지 상세.
 
     streamlit run app/dashboard.py
 """
@@ -8,6 +8,7 @@ import json
 import sys
 from pathlib import Path
 
+import altair as alt
 import pandas as pd
 import streamlit as st
 
@@ -22,6 +23,21 @@ DERIVED = store.DATA_DIR / "derived"
 @st.cache_data(ttl=3600)
 def load_all():
     return store.load("trade"), store.load("rent")
+
+
+@st.cache_data(ttl=3600)
+def gap_data():
+    """현재 갭 표(3개월 전 대비 변화 포함)와 24개월 갭 이력."""
+    trades, rents = load_all()
+    cfg = load_config()
+    g, reg = cfg["gap"], cfg.get("regulated_regions", {})
+    kw = dict(window_months=g["window_months"], min_sale=g["min_sale_samples"],
+              min_jeonse=g["min_jeonse_samples"], regulated=set(map(str, reg.get("codes", []))),
+              regulated_prefixes=tuple(map(str, reg.get("prefixes", []))))
+    as_of = trades["deal_date"].max()
+    history = metrics.gap_history(trades, rents, as_of, months=24, **kw)
+    current = metrics.with_gap_change(metrics.gap_table(trades, rents, as_of, **kw), history, as_of)
+    return current, history
 
 
 def won(v) -> str:
@@ -48,7 +64,83 @@ if trades.empty:
     st.stop()
 
 as_of = trades["deal_date"].max()
-tab_trend, tab_watch, tab_gap = st.tabs(["📈 시장 추세", "📍 관심 지역", "📉 갭 랭킹"])
+gaps, gap_hist = gap_data()
+
+
+def render_detail(apt_key: str, band: str, key: str) -> None:
+    """한 단지의 매매·전세 거래, 갭 추이, 최근 거래."""
+    t = trades[trades["apt_key"] == apt_key].copy()
+    r = rents[rents["apt_key"] == apt_key].copy()
+    t["area_band"] = t["area_m2"].map(metrics.area_band)
+    r["area_band"] = r["area_m2"].map(metrics.area_band)
+    bands = sorted(set(t["area_band"]) | set(r["area_band"]))
+    if not bands:
+        st.info("거래 기록이 없습니다.")
+        return
+    band = st.radio("면적대", bands, index=bands.index(band) if band in bands else 0,
+                    horizontal=True, key=f"band_{key}_{apt_key}")
+    t, r = t[t["area_band"] == band], r[r["area_band"] == band]
+    name = (t["apt_nm"].iloc[0] if not t.empty else r["apt_nm"].iloc[0])
+    dong = (t["umd_nm"].iloc[0] if not t.empty else r["umd_nm"].iloc[0])
+    st.subheader(f"{dong} {name} · {band}")
+
+    row = gaps[(gaps["apt_key"] == apt_key) & (gaps["area_band"] == band)]
+    m1, m2, m3, m4, m5 = st.columns(5)
+    if row.empty:
+        st.caption("최근 3개월에 매매와 신규 전세가 모두 있어야 갭이 계산됩니다.")
+    else:
+        x = row.iloc[0]
+        m1.metric(f"매매 중위값 ({x['sale_n']}건)", won(x["sale_median"]))
+        m2.metric(f"신규 전세 중위값 ({x['jeonse_n']}건)", won(x["jeonse_median"]))
+        m3.metric("갭", won(x["gap"]),
+                  None if pd.isna(x["gap_change"]) else f"{x['gap_change'] / 10000:+.2f}억 (3개월)",
+                  delta_color="inverse")
+        m4.metric("전세가율", f"{x['jeonse_ratio']}%")
+        m5.metric("규제 · 표본", ("규제" if x["regulated"] else "비규제") + " · "
+                  + ("충분" if x["reliable"] else "참고용"))
+
+    sales = t[~t["cancelled"]].assign(구분="매매", 가격=lambda d: d["price"] / 10000)
+    jeonse = r[r["monthly_rent"] == 0].assign(
+        구분=lambda d: d["contract_type"].map(lambda c: "전세(갱신)" if c == "갱신" else "전세(신규)"),
+        가격=lambda d: d["deposit"] / 10000)
+    pts = pd.concat([sales, jeonse])[["deal_date", "구분", "가격", "floor"]]
+    color = alt.Scale(domain=["매매", "전세(신규)", "전세(갱신)"], range=["#d9480f", "#1c7ed6", "#adb5bd"])
+    if not pts.empty:
+        st.altair_chart(alt.Chart(pts).mark_circle(size=55, opacity=0.8).encode(
+            x=alt.X("deal_date:T", title=None, axis=alt.Axis(format="%y.%m")),
+            y=alt.Y("가격:Q", scale=alt.Scale(zero=False),
+                    axis=alt.Axis(title="억 원", titleAngle=0, titleAlign="left", titleY=-12, titleX=-30)),
+            color=alt.Color("구분:N", scale=color),
+            tooltip=[alt.Tooltip("deal_date:T", title="계약일"), "구분", alt.Tooltip("가격:Q", format=".2f"),
+                     alt.Tooltip("floor:Q", title="층")]).properties(height=320),
+            width="stretch")
+        st.caption("회색 점(갱신계약)은 인상률 상한이 걸린 가격이라 갭 계산에서 뺍니다.")
+
+    h = gap_hist[(gap_hist["apt_key"] == apt_key) & (gap_hist["area_band"] == band)].copy()
+    if len(h) >= 2:
+        h["갭(억)"] = h["gap"] / 10000
+        h["표본"] = h["reliable"].map({True: "충분", False: "참고용"})
+        line = alt.Chart(h).mark_line(color="#495057").encode(
+            x=alt.X("as_of:T", title=None, axis=alt.Axis(format="%y.%m")),
+            y=alt.Y("갭(억):Q", scale=alt.Scale(zero=False),
+                    axis=alt.Axis(title="갭(억)", titleAngle=0, titleAlign="left", titleY=-12, titleX=-30)))
+        dots = alt.Chart(h).mark_point(filled=True, size=60).encode(
+            x="as_of:T", y="갭(억):Q",
+            color=alt.Color("표본:N", scale=alt.Scale(domain=["충분", "참고용"], range=["#212529", "#ced4da"])),
+            tooltip=[alt.Tooltip("as_of:T", title="기준월"), alt.Tooltip("갭(억):Q", format=".2f"),
+                     alt.Tooltip("jeonse_ratio:Q", title="전세가율"), "sale_n", "jeonse_n"])
+        st.markdown("**갭 추이** (매월 말 기준, 직전 3개월 거래)")
+        st.altair_chart((line + dots).properties(height=240), width="stretch")
+
+    recent = pts.sort_values("deal_date", ascending=False).head(30)
+    st.dataframe(recent.rename(columns={"deal_date": "계약일", "가격": "가격(억)", "floor": "층"}),
+                 hide_index=True, width="stretch",
+                 column_config={"계약일": st.column_config.DateColumn(format="YYYY-MM-DD"),
+                                "가격(억)": st.column_config.NumberColumn(format="%.2f")})
+
+
+tab_trend, tab_watch, tab_gap, tab_detail = st.tabs(
+    ["📈 시장 추세", "📍 관심 지역", "📉 갭 랭킹", "🏢 단지 상세"])
 
 with tab_trend:
     trend = metrics.monthly_trend(trades)
@@ -86,15 +178,13 @@ with tab_watch:
         hide_index=True, width="stretch")
 
 with tab_gap:
-    g, reg = cfg["gap"], cfg.get("regulated_regions", {})
-    gaps = metrics.gap_table(trades, rents, as_of, g["window_months"], g["min_sale_samples"],
-                             g["min_jeonse_samples"], set(map(str, reg.get("codes", []))),
-                             tuple(map(str, reg.get("prefixes", []))))
-    c0, c1, c2, c3 = st.columns(4)
+    g = cfg["gap"]
+    c0, c1, c2, c3, c4 = st.columns([2, 2, 1.3, 1.3, 1.6])
     pick = c0.multiselect("지역", list(region_names), format_func=region_names.get)
-    only_reliable = c1.checkbox("표본 충분한 단지만", True)
-    hide_regulated = c2.checkbox("규제지역(토허구역) 제외", False)
-    band = c3.multiselect("면적대", sorted(gaps["area_band"].unique()))
+    band = c1.multiselect("면적대", sorted(gaps["area_band"].unique()))
+    only_reliable = c2.checkbox("표본 충분만", True)
+    hide_regulated = c3.checkbox("규제지역 제외", False)
+    order = c4.selectbox("정렬", ["갭 작은 순", "갭이 많이 좁아진 순", "전세가율 높은 순"])
     view = gaps[gaps["sgg_cd"].isin(pick)] if pick else gaps
     if only_reliable:
         view = view[view["reliable"]]
@@ -102,13 +192,40 @@ with tab_gap:
         view = view[~view["regulated"]]
     if band:
         view = view[view["area_band"].isin(band)]
-    st.caption(f"기준일 {as_of:%Y-%m-%d} · 최근 {g['window_months']}개월 · "
-               "매매 중위값 − 신규 전세 중위값 (갱신계약 제외) · 갭 작은 순")
-    show = view.assign(
-        지역=view["sgg_cd"].map(region_names), 매매=view["sale_median"].map(won),
-        전세=view["jeonse_median"].map(won), 갭=view["gap"].map(won))
-    st.dataframe(show[["지역", "umd_nm", "apt_nm", "area_band", "매매", "전세", "갭",
-                       "jeonse_ratio", "sale_n", "jeonse_n", "regulated"]].head(200),
-                 hide_index=True, width="stretch")
-    if hide_regulated is False and view["regulated"].any():
-        st.warning("규제지역 단지는 원칙적으로 2년 실거주 의무가 있어 갭투자가 제한됩니다.")
+    if order == "갭이 많이 좁아진 순":
+        view = view.sort_values("gap_change", na_position="last")
+    elif order == "전세가율 높은 순":
+        view = view.sort_values("jeonse_ratio", ascending=False)
+    view = view.head(200).reset_index(drop=True)
+    st.caption(f"기준일 {as_of:%Y-%m-%d} · 최근 {g['window_months']}개월 · 매매 중위값 − 신규 전세 중위값 "
+               "(갱신계약 제외) · 3개월 변화가 음수면 갭이 좁아진 것 · **행을 누르면 아래에 단지 상세**")
+    table = pd.DataFrame({
+        "지역": view["sgg_cd"].map(region_names), "동": view["umd_nm"], "단지": view["apt_nm"],
+        "면적": view["area_band"], "매매(억)": view["sale_median"] / 10000,
+        "전세(억)": view["jeonse_median"] / 10000, "갭(억)": view["gap"] / 10000,
+        "3개월 변화(억)": pd.to_numeric(view["gap_change"], errors="coerce") / 10000, "전세가율%": view["jeonse_ratio"],
+        "매매n": view["sale_n"], "전세n": view["jeonse_n"], "규제": view["regulated"]})
+    num = st.column_config.NumberColumn(format="%.2f")
+    event = st.dataframe(table, hide_index=True, width="stretch", on_select="rerun",
+                         selection_mode="single-row", key="gap_table",
+                         column_config={c: num for c in ["매매(억)", "전세(억)", "갭(억)", "3개월 변화(억)"]})
+    if not hide_regulated and view["regulated"].any():
+        st.caption("⚠️ 규제지역 단지는 원칙적으로 2년 실거주 의무가 있어 갭투자가 제한됩니다.")
+    rows = event.selection.rows if event and event.selection else []
+    if rows:
+        sel = view.iloc[rows[0]]
+        st.divider()
+        render_detail(sel["apt_key"], sel["area_band"], key="from_gap")
+
+with tab_detail:
+    c1, c2, c3 = st.columns(3)
+    region = c1.selectbox("지역", list(region_names), format_func=region_names.get, key="d_region")
+    pool = pd.concat([trades[["sgg_cd", "umd_nm", "apt_nm", "apt_key"]],
+                      rents[["sgg_cd", "umd_nm", "apt_nm", "apt_key"]]])
+    pool = pool[pool["sgg_cd"] == region].drop_duplicates("apt_key")
+    dong = c2.selectbox("법정동", sorted(pool["umd_nm"].unique()), key=f"d_dong_{region}")
+    apts = pool[pool["umd_nm"] == dong].sort_values("apt_nm")
+    labels = dict(zip(apts["apt_key"], apts["apt_nm"]))
+    apt_key = c3.selectbox("단지", list(labels), format_func=labels.get, key=f"d_apt_{region}_{dong}")
+    if apt_key:
+        render_detail(apt_key, "84㎡", key="tab")

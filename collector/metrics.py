@@ -84,3 +84,43 @@ def monthly_trend(trades: pd.DataFrame) -> pd.DataFrame:
                                                  price_per_m2=("ppm2", "median")).reset_index()
     out["price_per_m2"] = out["price_per_m2"].round(1)
     return out
+
+
+GAP_KEYS = ["apt_key", "area_band"]
+
+
+def gap_history(trades: pd.DataFrame, rents: pd.DataFrame, end: pd.Timestamp, months: int = 24,
+                **gap_kwargs) -> pd.DataFrame:
+    """매월 말 기준으로 gap_table을 다시 계산해 이어 붙인 시계열.
+
+    각 시점의 갭은 그 시점 직전 window_months개월 거래로 계산한다 (02-data-spec 5장과 같은 정의).
+    """
+    points = list(pd.date_range(end - pd.DateOffset(months=months), end, freq="ME"))
+    if not points or points[-1] < end:
+        points.append(end)
+    frames = []
+    for as_of in points:
+        g = gap_table(trades, rents, as_of, **gap_kwargs)
+        if not g.empty:
+            frames.append(g.assign(as_of=as_of.normalize()))
+    if not frames:
+        return pd.DataFrame(columns=GAP_KEYS + ["as_of", "gap"])
+    cols = GAP_KEYS + ["as_of", "sgg_cd", "umd_nm", "apt_nm", "sale_median", "jeonse_median",
+                       "gap", "jeonse_ratio", "sale_n", "jeonse_n", "reliable"]
+    return pd.concat(frames, ignore_index=True)[cols]
+
+
+def with_gap_change(current: pd.DataFrame, history: pd.DataFrame, as_of: pd.Timestamp,
+                    months_back: int = 3) -> pd.DataFrame:
+    """현재 갭 표에 'N개월 전 갭'과 변화량(gap_change, 음수 = 좁아짐)을 붙인다."""
+    out = current.copy()
+    target = as_of - pd.DateOffset(months=months_back)
+    past_points = history.loc[history["as_of"] <= target, "as_of"]
+    if past_points.empty:
+        out["gap_before"] = pd.NA
+        out["gap_change"] = pd.NA
+        return out
+    past = history[history["as_of"] == past_points.max()][GAP_KEYS + ["gap"]]
+    out = out.merge(past.rename(columns={"gap": "gap_before"}), on=GAP_KEYS, how="left")
+    out["gap_change"] = out["gap"] - out["gap_before"]
+    return out
