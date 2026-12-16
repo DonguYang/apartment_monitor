@@ -18,6 +18,7 @@ ENDPOINTS = {
 }
 OK_CODES = {"00", "000"}
 PAGE_SIZE = 1000
+TIMEOUT = (5, 20)  # (연결, 응답) 초 — 느린 서버에서 오래 붙잡히지 않게
 
 
 class ApiError(RuntimeError):
@@ -98,7 +99,7 @@ def parse_response(kind: str, xml_text: str) -> tuple[list[dict], int]:
 
 
 def fetch(kind: str, lawd_cd: str, deal_ymd: str, service_key: str,
-          session: requests.Session | None = None, retries: int = 3) -> list[dict]:
+          session: requests.Session | None = None, retries: int = 2) -> list[dict]:
     """한 시군구·한 달 치를 페이지를 넘겨 가며 모두 받는다."""
     session = session or requests.Session()
     rows: list[dict] = []
@@ -108,7 +109,7 @@ def fetch(kind: str, lawd_cd: str, deal_ymd: str, service_key: str,
                   "pageNo": page, "numOfRows": PAGE_SIZE}
         for attempt in range(1, retries + 1):
             try:
-                resp = session.get(ENDPOINTS[kind], params=params, timeout=30)
+                resp = session.get(ENDPOINTS[kind], params=params, timeout=TIMEOUT)
                 resp.raise_for_status()
                 page_rows, total = parse_response(kind, resp.text)
                 break

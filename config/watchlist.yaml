@@ -18,6 +18,10 @@ regions:
 # 매일 다시 받을 최근 개월 수 (늦은 신고·해제 반영)
 refetch_months: 3
 
+# API 장애 대비: 전체 수집 시간 상한(분), 연속 실패 허용 횟수 — 넘으면 받은 것까지만 저장
+collect_budget_minutes: 10
+max_consecutive_failures: 4
+
 # 즉시 알림을 받을 관심 단지 (단지명 일부만 써도 됨, 비우면 지역 전체)
 watch_apartments: []
 #  - region: "11440"

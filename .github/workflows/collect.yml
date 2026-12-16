@@ -2,7 +2,10 @@ name: collect
 
 on:
   schedule:
-    - cron: "30 21 * * *"   # 매일 06:30 KST (UTC 21:30)
+    # 하루 두 번. GitHub 예약은 붐비면 몇 시간씩 밀리거나 빠지므로 한쪽이 빠져도 다른 쪽이 채운다.
+    # 정각·30분은 사용자가 몰려 지연이 커서 47분으로 둠.
+    - cron: "47 21 * * *"   # 06:47 KST
+    - cron: "47 9 * * *"    # 18:47 KST
   workflow_dispatch:
     inputs:
       months:
@@ -35,7 +38,7 @@ jobs:
           MONTHS: ${{ github.event.inputs.months }}
         run: |
           if [ -n "$MONTHS" ]; then
-            python -m collector.main collect --months $MONTHS
+            python -m collector.main collect --months $MONTHS --budget-minutes 25
             python -m collector.main compute
           else
             python -m collector.main run

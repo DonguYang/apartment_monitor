@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -37,33 +38,57 @@ def recent_months(n: int, today: datetime | None = None) -> list[str]:
     return [str(p - i).replace("-", "") for i in range(n)][::-1]
 
 
-def collect(cfg: dict, months: list[str]) -> dict:
+def collect(cfg: dict, months: list[str], fetch=None, clock=time.monotonic) -> dict:
+    """모든 지역·종류·월을 수집한다.
+
+    API 장애에 대비한 두 가지 안전장치 (runbook 1장):
+    - 전체 시간 상한 `collect_budget_minutes`를 넘기면 남은 요청은 건너뛴다.
+    - 연속 `max_consecutive_failures`번 실패하면 API 장애로 보고 중단한다.
+    건너뛴 부분은 다음 실행에서 최근 개월을 다시 받으므로 자연히 채워진다.
+    """
     key = os.environ.get("DATA_GO_KR_KEY")
-    if not key:
+    if not key and fetch is None:
         sys.exit("DATA_GO_KR_KEY 환경변수가 없습니다 (GitHub Secrets 확인).")
     session = api.requests.Session()
+    fetch = fetch or (lambda kind, code, ymd: api.fetch(kind, code, ymd, key, session=session))
+    budget = cfg.get("collect_budget_minutes", 10) * 60
+    max_fail = cfg.get("max_consecutive_failures", 4)
     report = {"started_at": datetime.now(KST).isoformat(timespec="seconds"),
-              "months": months, "rows": 0, "changed_files": 0, "errors": []}
+              "months": months, "rows": 0, "ok": 0, "changed_files": 0, "errors": [],
+              "skipped": 0, "stopped_reason": ""}
+    jobs = [(str(r["code"]), kind, ymd) for r in cfg["regions"]
+            for kind in ("trade", "rent") for ymd in months]
+    report["requests"] = len(jobs)
     new_trades = []
-    for region in cfg["regions"]:
-        code = str(region["code"])
-        for kind in ("trade", "rent"):
-            for ymd in months:
-                try:
-                    rows = api.fetch(kind, code, ymd, key, session=session)
-                except Exception as exc:  # 한 구·한 달 실패가 전체를 멈추지 않게
-                    log.error("수집 실패 %s %s %s: %s", kind, code, ymd, exc)
-                    report["errors"].append(f"{kind} {code} {ymd}: {exc}")
-                    continue
-                path = store.path_for(kind, code, ymd)
-                before = (pd.read_csv(path, dtype=str, keep_default_na=False)
-                          if path.exists() else pd.DataFrame())
-                if store.write_month(kind, code, ymd, rows):
-                    report["changed_files"] += 1
-                    if kind == "trade":
-                        after = pd.read_csv(path, dtype=str, keep_default_na=False)
-                        new_trades.append(alerts.new_rows(before, after))
-                report["rows"] += len(rows)
+    start, consecutive_fail = clock(), 0
+    for i, (code, kind, ymd) in enumerate(jobs):
+        if clock() - start > budget:
+            report["stopped_reason"] = f"시간 상한 {budget // 60}분 초과"
+        elif consecutive_fail >= max_fail:
+            report["stopped_reason"] = f"연속 {max_fail}회 실패 (API 장애 추정)"
+        if report["stopped_reason"]:
+            report["skipped"] = len(jobs) - i
+            log.error("수집 중단: %s, 남은 %d건 건너뜀", report["stopped_reason"], report["skipped"])
+            break
+        try:
+            rows = fetch(kind, code, ymd)
+        except Exception as exc:  # 한 구·한 달 실패가 전체를 멈추지 않게
+            consecutive_fail += 1
+            msg = str(exc).replace(key, "***") if key else str(exc)  # 오류 문구의 URL에서 키 가리기
+            log.error("수집 실패 %s %s %s: %s", kind, code, ymd, msg[:300])
+            report["errors"].append(f"{kind} {code} {ymd}: {msg[:300]}")
+            continue
+        consecutive_fail = 0
+        report["ok"] += 1
+        path = store.path_for(kind, code, ymd)
+        before = (pd.read_csv(path, dtype=str, keep_default_na=False)
+                  if path.exists() else pd.DataFrame())
+        if store.write_month(kind, code, ymd, rows):
+            report["changed_files"] += 1
+            if kind == "trade":
+                after = pd.read_csv(path, dtype=str, keep_default_na=False)
+                new_trades.append(alerts.new_rows(before, after))
+        report["rows"] += len(rows)
     DERIVED.mkdir(parents=True, exist_ok=True)
     new_df = pd.concat(new_trades, ignore_index=True) if new_trades else pd.DataFrame(
         columns=store.COLUMNS["trade"])
@@ -72,7 +97,8 @@ def collect(cfg: dict, months: list[str]) -> dict:
     report["finished_at"] = datetime.now(KST).isoformat(timespec="seconds")
     (DERIVED / "collect_log.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                                               encoding="utf-8")
-    log.info("수집 완료: %s", {k: report[k] for k in ("rows", "changed_files", "new_trades")})
+    log.info("수집 완료: %s", {k: report[k] for k in
+                               ("requests", "ok", "skipped", "rows", "changed_files", "new_trades")})
     return report
 
 
@@ -113,16 +139,23 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("command", choices=["run", "collect", "compute", "alert"])
     p.add_argument("--months", nargs="*", help="YYYYMM 목록. 없으면 최근 refetch_months개월")
+    p.add_argument("--budget-minutes", type=int, help="수집 시간 상한(분). 과거 데이터를 많이 받을 때 늘림")
     args = p.parse_args(argv)
     cfg = load_config()
     months = args.months or recent_months(cfg.get("refetch_months", 3))
 
     if args.command in ("run", "collect"):
+        if args.budget_minutes:
+            cfg["collect_budget_minutes"] = args.budget_minutes
         report = collect(cfg, months)
-        total = len(cfg["regions"]) * 2 * len(months)
-        if len(report["errors"]) == total:  # 전부 실패 = 수집 이상
-            alerts.send("⚠️ 수집 이상: 모든 요청 실패\n" + report["errors"][0])
+        if report["ok"] == 0:  # 하나도 못 받음 = 수집 이상 → 실패로 끝내 Actions에 빨간 표시
+            reason = report["stopped_reason"] or (report["errors"] or ["원인 불명"])[0]
+            alerts.send(f"⚠️ 수집 실패: 성공 0/{report['requests']}건\n{reason}")
             return 1
+        if report["skipped"] or report["errors"]:  # 일부만 받음 → 받은 것은 저장하고 경고만
+            alerts.send(f"⚠️ 일부만 수집: 성공 {report['ok']}/{report['requests']}건"
+                        f"{' · ' + report['stopped_reason'] if report['stopped_reason'] else ''}"
+                        "\n다음 실행에서 자동으로 다시 받습니다.")
     if args.command in ("run", "compute"):
         compute(cfg)
     if args.command in ("run", "alert"):

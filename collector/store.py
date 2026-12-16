@@ -21,8 +21,8 @@ DTYPES = {"sgg_cd": str, "jibun": str, "cancel_date": str, "contract_type": str,
           "contract_term": str, "deal_type": str}
 
 
-def path_for(kind: str, lawd_cd: str, deal_ymd: str, base: Path = DATA_DIR) -> Path:
-    return base / "raw" / kind / lawd_cd / f"{deal_ymd}.csv"
+def path_for(kind: str, lawd_cd: str, deal_ymd: str, base: Path | None = None) -> Path:
+    return (base or DATA_DIR) / "raw" / kind / lawd_cd / f"{deal_ymd}.csv"
 
 
 def to_frame(kind: str, rows: list[dict]) -> pd.DataFrame:
@@ -32,7 +32,7 @@ def to_frame(kind: str, rows: list[dict]) -> pd.DataFrame:
 
 
 def write_month(kind: str, lawd_cd: str, deal_ymd: str, rows: list[dict],
-                base: Path = DATA_DIR) -> bool:
+                base: Path | None = None) -> bool:
     """한 달 치를 덮어쓴다. 내용이 바뀌었으면 True."""
     path = path_for(kind, lawd_cd, deal_ymd, base)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -43,9 +43,9 @@ def write_month(kind: str, lawd_cd: str, deal_ymd: str, rows: list[dict],
     return True
 
 
-def load(kind: str, base: Path = DATA_DIR, regions: list[str] | None = None) -> pd.DataFrame:
+def load(kind: str, base: Path | None = None, regions: list[str] | None = None) -> pd.DataFrame:
     """저장된 모든 월 파일을 하나로 읽는다."""
-    root = base / "raw" / kind
+    root = (base or DATA_DIR) / "raw" / kind
     files = sorted(root.glob("*/*.csv")) if root.exists() else []
     if regions:
         files = [f for f in files if f.parent.name in regions]
