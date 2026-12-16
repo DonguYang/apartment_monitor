@@ -1,13 +1,17 @@
 {
-  "started_at": "2026-12-16T00:32:14+09:00",
+  "started_at": "2026-12-16T10:00:05+09:00",
   "months": [
     "202610",
     "202611",
     "202612"
   ],
-  "rows": 8418,
-  "changed_files": 24,
+  "rows": 8613,
+  "ok": 30,
+  "changed_files": 22,
   "errors": [],
-  "new_trades": 34,
-  "finished_at": "2026-12-16T00:32:35+09:00"
+  "skipped": 0,
+  "stopped_reason": "",
+  "requests": 30,
+  "new_trades": 31,
+  "finished_at": "2026-12-16T10:00:23+09:00"
 }
