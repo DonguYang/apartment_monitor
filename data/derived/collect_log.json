@@ -1,5 +1,5 @@
 {
-  "started_at": "2026-12-22T11:53:38+09:00",
+  "started_at": "2026-12-23T02:15:12+09:00",
   "months": [
     "202610",
     "202611",
@@ -7,11 +7,11 @@
   ],
   "rows": 9393,
   "ok": 30,
-  "changed_files": 21,
+  "changed_files": 0,
   "errors": [],
   "skipped": 0,
   "stopped_reason": "",
   "requests": 30,
-  "new_trades": 32,
-  "finished_at": "2026-12-22T11:53:58+09:00"
+  "new_trades": 0,
+  "finished_at": "2026-12-23T02:15:30+09:00"
 }
