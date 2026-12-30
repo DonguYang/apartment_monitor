@@ -20,15 +20,21 @@ st.set_page_config(page_title="아파트 모니터", page_icon="🏠", layout="w
 DERIVED = store.DATA_DIR / "derived"
 
 
-@st.cache_data(ttl=3600)
-def load_all():
+def data_version() -> str:
+    """수집 로그의 완료 시각. 새 데이터가 커밋되면 값이 바뀌어 캐시가 자동으로 새로 계산된다."""
+    p = store.DATA_DIR / "derived" / "collect_log.json"
+    return p.read_text(encoding="utf-8") if p.exists() else ""
+
+
+@st.cache_data(ttl=6 * 3600)
+def load_all(version: str = ""):
     return store.load("trade"), store.load("rent")
 
 
-@st.cache_data(ttl=3600)
-def gap_data():
+@st.cache_data(ttl=6 * 3600)
+def gap_data(version: str = ""):
     """현재 갭 표(3개월 전 대비 변화 포함)와 24개월 갭 이력."""
-    trades, rents = load_all()
+    trades, rents = load_all(version)
     cfg = load_config()
     g, reg = cfg["gap"], cfg.get("regulated_regions", {})
     kw = dict(window_months=g["window_months"], min_sale=g["min_sale_samples"],
@@ -50,7 +56,8 @@ def won(v) -> str:
 
 cfg = load_config()
 region_names = {str(r["code"]): r["name"] for r in cfg["regions"]}
-trades, rents = load_all()
+VERSION = data_version()
+trades, rents = load_all(VERSION)
 
 st.title("🏠 아파트 모니터")
 log_path = DERIVED / "collect_log.json"
@@ -64,7 +71,7 @@ if trades.empty:
     st.stop()
 
 as_of = trades["deal_date"].max()
-gaps, gap_hist = gap_data()
+gaps, gap_hist = gap_data(VERSION)
 
 
 def render_detail(apt_key: str, band: str, key: str) -> None:
