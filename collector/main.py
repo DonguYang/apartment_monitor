@@ -139,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("command", choices=["run", "collect", "compute", "alert"])
     p.add_argument("--months", nargs="*", help="YYYYMM 목록. 없으면 최근 refetch_months개월")
+    p.add_argument("--regions", nargs="*", help="이 시군구코드만 수집 (새 지역 과거 데이터 받을 때)")
     p.add_argument("--budget-minutes", type=int, help="수집 시간 상한(분). 과거 데이터를 많이 받을 때 늘림")
     args = p.parse_args(argv)
     cfg = load_config()
@@ -147,6 +148,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in ("run", "collect"):
         if args.budget_minutes:
             cfg["collect_budget_minutes"] = args.budget_minutes
+        if args.regions:
+            cfg = {**cfg, "regions": [r for r in cfg["regions"] if str(r["code"]) in args.regions]}
+            if not cfg["regions"]:
+                sys.exit(f"watchlist에 없는 지역입니다: {args.regions}")
         report = collect(cfg, months)
         if report["ok"] == 0:  # 하나도 못 받음 = 수집 이상 → 실패로 끝내 Actions에 빨간 표시
             reason = report["stopped_reason"] or (report["errors"] or ["원인 불명"])[0]

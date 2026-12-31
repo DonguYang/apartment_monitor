@@ -14,6 +14,9 @@ regions:
     focus_dongs: [인창동, 교문동, 수택동]   # 구리역 주변
   - code: "41210"
     name: 경기 광명시
+  - code: "11590"
+    name: 서울 동작구
+    focus_dongs: [상도동]
 
 # 매일 다시 받을 최근 개월 수 (늦은 신고·해제 반영)
 refetch_months: 3

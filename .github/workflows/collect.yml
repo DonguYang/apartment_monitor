@@ -11,6 +11,9 @@ on:
       months:
         description: "다시 받을 계약년월 (예: 202609 202610). 비우면 최근 3개월"
         required: false
+      regions:
+        description: "이 시군구코드만 수집 (예: 11590). 비우면 전체"
+        required: false
 
 concurrency:
   group: collect
@@ -36,9 +39,10 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           MONTHS: ${{ github.event.inputs.months }}
+          REGIONS: ${{ github.event.inputs.regions }}
         run: |
           if [ -n "$MONTHS" ]; then
-            python -m collector.main collect --months $MONTHS --budget-minutes 25
+            python -m collector.main collect --months $MONTHS --budget-minutes 25 ${REGIONS:+--regions $REGIONS}
             python -m collector.main compute
           else
             python -m collector.main run
